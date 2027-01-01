@@ -15,8 +15,9 @@ import {
   setReferrerEnabled,
   getStripUrlPath,
   setStripUrlPath,
-  getServerPort,
-  setServerPort,
+  getServerUrl,
+  setServerUrl,
+  clearServerUrl,
   getUrlInTitle,
   setUrlInTitle,
   getUrlInTitleDomainOnly,
@@ -25,7 +26,11 @@ import {
   setShowDomainTime,
   forgetSharedBucketSightings,
 } from '../storage'
-import { parseServerPort, serverBaseUrl } from '../background/serverUrl'
+import {
+  isLoopbackOrigin,
+  parseServerUrl,
+  serverBaseUrl,
+} from '../background/serverUrl'
 import config from '../config'
 import {
   detectBrowser,
@@ -47,6 +52,16 @@ async function reloadExtension(): Promise<void> {
   if (detectBrowser() !== 'firefox') {
     window.close()
   }
+}
+
+/** True when the manifest already grants every origin (the Chromium builds). */
+function manifestGrantsAllUrls(): boolean {
+  const manifest = browser.runtime.getManifest()
+  const hostPermissions =
+    'host_permissions' in manifest ? (manifest.host_permissions ?? []) : []
+  return [...hostPermissions, ...(manifest.permissions ?? [])].includes(
+    '<all_urls>',
+  )
 }
 
 async function saveOptions(e: SubmitEvent): Promise<void> {
@@ -71,16 +86,36 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
   const apiKeyInput = document.querySelector<HTMLInputElement>('#apiKey')
   const apiKey = apiKeyInput?.value?.trim() ?? ''
 
-  const serverPortInput =
-    document.querySelector<HTMLInputElement>('#serverPort')
-  const serverPortText = serverPortInput?.value?.trim() ?? ''
-  const serverPort = parseServerPort(serverPortText)
-  if (serverPortText && serverPort === undefined) {
-    serverPortInput?.setCustomValidity('Enter a port between 1 and 65535')
-    serverPortInput?.reportValidity()
+  const serverUrlInput = document.querySelector<HTMLInputElement>('#serverUrl')
+  const serverUrlText = serverUrlInput?.value?.trim() ?? ''
+  const serverUrl = parseServerUrl(serverUrlText)
+  if (serverUrlText && serverUrl === undefined) {
+    serverUrlInput?.setCustomValidity(
+      'Enter a port (1-65535) or an http(s) URL without a path, like https://aw.example.com',
+    )
+    serverUrlInput?.reportValidity()
     return
   }
-  serverPortInput?.setCustomValidity('')
+  serverUrlInput?.setCustomValidity('')
+  // Chromium builds declare <all_urls>; Firefox only grants this machine. Ask
+  // for another server's origin there, while the submit still counts as a user
+  // action: the browser refuses permission prompts after the first await.
+  if (
+    serverUrl !== undefined &&
+    !isLoopbackOrigin(serverUrl) &&
+    !manifestGrantsAllUrls()
+  ) {
+    const granted = await browser.permissions
+      .request({ origins: [`${serverUrl}/*`] })
+      .catch(() => false)
+    if (!granted) {
+      serverUrlInput?.setCustomValidity(
+        `The browser did not allow access to ${serverUrl}`,
+      )
+      serverUrlInput?.reportValidity()
+      return
+    }
+  }
 
   const profileNameInput =
     document.querySelector<HTMLInputElement>('#profileName')
@@ -187,18 +222,18 @@ async function saveOptions(e: SubmitEvent): Promise<void> {
     }
     await setStripUrlPath(stripUrlPath)
     // Drop the last heartbeat and the shared-bucket warning only when the effective destination changes,
-    // not when switching between blank and an explicit default port.
+    // not when switching between blank and an explicit default server.
     if (
-      serverBaseUrl(serverPort, config.isDevelopment) !==
-      serverBaseUrl(await getServerPort(), config.isDevelopment)
+      serverBaseUrl(serverUrl, config.isDevelopment) !==
+      serverBaseUrl(await getServerUrl(), config.isDevelopment)
     ) {
       await browser.storage.local.remove('heartbeatData')
       await forgetSharedBucketSightings()
     }
-    if (serverPort !== undefined) {
-      await setServerPort(serverPort)
+    if (serverUrl !== undefined) {
+      await setServerUrl(serverUrl)
     } else {
-      await browser.storage.local.remove('serverPort')
+      await clearServerUrl()
     }
     await setShowDomainTime(
       document.querySelector<HTMLInputElement>('#showDomainTime')?.checked ??
@@ -303,11 +338,11 @@ async function restoreOptions(): Promise<void> {
       stripUrlPathInput.checked = await getStripUrlPath()
     }
 
-    const serverPort = await getServerPort()
-    const serverPortInput =
-      document.querySelector<HTMLInputElement>('#serverPort')
-    if (serverPortInput && serverPort !== undefined) {
-      serverPortInput.value = String(serverPort)
+    const serverUrl = await getServerUrl()
+    const serverUrlInput =
+      document.querySelector<HTMLInputElement>('#serverUrl')
+    if (serverUrlInput && serverUrl !== undefined) {
+      serverUrlInput.value = parseServerUrl(serverUrl) ?? serverUrl
     }
     const showDomainTime =
       document.querySelector<HTMLInputElement>('#showDomainTime')
@@ -423,10 +458,10 @@ document
 document
   .querySelector('#referrerEnabled')
   ?.addEventListener('change', onReferrerToggle)
-// A rejected port sets a custom validity error; clear it on edit, or the
+// A rejected server sets a custom validity error; clear it on edit, or the
 // browser keeps blocking submit before saveOptions can run again.
 document
-  .querySelector<HTMLInputElement>('#serverPort')
+  .querySelector<HTMLInputElement>('#serverUrl')
   ?.addEventListener('input', (e) =>
     (e.target as HTMLInputElement).setCustomValidity(''),
   )

@@ -37,7 +37,7 @@ export const state = {
 }
 export const getApiKey = async () => undefined
 export const addSharedBucketSighting = async () => ({ firstWarning: false })
-export const getServerPort = async () => undefined
+export const getServerUrl = async () => undefined
 export const getHostname = async () => state.hostname
 export const getSyncStatus = async () => ({ ...state.syncStatus })
 export const setSyncErrorStatus = (status) => {

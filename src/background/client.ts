@@ -8,7 +8,7 @@ import {
   addSharedBucketSighting,
   getApiKey,
   getHostname,
-  getServerPort,
+  getServerUrl,
   getSyncStatus,
   setSyncErrorStatus,
   setSyncStatus,
@@ -29,10 +29,9 @@ export const loadApiKey = async (client: AWClient) => {
   client.token = await getApiKey()
 }
 
-/** Apply stored settings (API key, server port) before the client is used. */
+/** Apply stored settings (API key, server URL) before the client is used. */
 export const loadClientSettings = async (client: AWClient) => {
-  const port = await getServerPort()
-  client.baseURL = serverBaseUrl(port, config.isDevelopment)
+  client.baseURL = serverBaseUrl(await getServerUrl(), config.isDevelopment)
   client.apiURL = client.baseURL + '/api'
   await loadApiKey(client)
 }

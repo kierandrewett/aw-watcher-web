@@ -225,13 +225,24 @@ export const getHostname = (): Promise<Hostname | undefined> =>
     .then((data: StorageData) => data.hostname as string | undefined)
 export const setHostname = (hostname: Hostname) => setBucketName({ hostname })
 
-type ServerPort = number
-export const getServerPort = (): Promise<ServerPort | undefined> =>
+// A port (number, from older settings) or an http(s) URL; see serverUrl.ts.
+type ServerUrl = string
+export const getServerUrl = (): Promise<ServerUrl | undefined> =>
   browser.storage.local
-    .get('serverPort')
-    .then((data: StorageData) => data.serverPort as number | undefined)
-export const setServerPort = (serverPort: ServerPort) =>
-  browser.storage.local.set({ serverPort })
+    .get(['serverUrl', 'serverPort'])
+    .then((data: StorageData) =>
+      data.serverUrl !== undefined
+        ? (data.serverUrl as string)
+        : data.serverPort !== undefined
+          ? String(data.serverPort)
+          : undefined,
+    )
+export const setServerUrl = async (serverUrl: ServerUrl) => {
+  await browser.storage.local.set({ serverUrl })
+  await browser.storage.local.remove('serverPort')
+}
+export const clearServerUrl = () =>
+  browser.storage.local.remove(['serverUrl', 'serverPort'])
 
 type ApiKey = string
 export const getApiKey = (): Promise<ApiKey | undefined> =>

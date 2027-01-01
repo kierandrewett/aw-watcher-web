@@ -93,6 +93,29 @@ Download the latest development build from our [GitHub Actions][gh-actions]:
 
 Open the extension settings with the gear icon (⚙) in the popup. In browsers that do not support the standard options page API (for example Arc and Dia), and on Firefox for Android, which has no options page UI, the settings page opens in a new tab instead.
 
+#### Server
+
+By default the extension writes to the ActivityWatch server on the same
+computer, `http://127.0.0.1:5600`. The **Server** setting takes either a port
+(another server on this computer, for example one per user on a shared machine)
+or a URL such as `https://aw.example.com` for a server on another computer.
+A URL must not contain a path: the extension adds `/api` itself.
+
+For a server on another computer:
+
+- Set **Hostname** to this computer's name. Left blank, the extension uses the
+  server's hostname, so every computer would write to the same bucket.
+- Set **API Key** if the server requires one (`[auth] api_key` in
+  `aw-server-rust/config.toml`).
+- The server must accept the extension's origin. aw-server-rust accepts the
+  store builds by default. For a build you load yourself, add its origin as a
+  regex to `cors_regex` in the server's `config.toml`, for example
+  `cors_regex = ["^chrome-extension://<id>$"]` with the ID from the browser's
+  extensions page. Do not put it in `cors`: extension origins are opaque, and
+  aw-server-rust refuses to start with one there.
+- Firefox asks for permission to reach that server when you save. Chromium
+  builds already have it.
+
 ### Firefox Enterprise Policy
 
 > [!NOTE]
